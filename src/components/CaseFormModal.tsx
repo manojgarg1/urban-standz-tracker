@@ -90,8 +90,13 @@ export const CaseFormModal: React.FC<CaseFormModalProps> = ({
   const [linkedCase, setLinkedCase] = useState('');
   const [category, setCategory] = useState('Tenant vs Landlord & Urban Standz');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [newLogDate, setNewLogDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newLogDate, setNewLogDate] = useState('');
   const [newLogText, setNewLogText] = useState('');
+
+  const handleHearingDateChange = (dateValue: string) => {
+    setNextHearing(dateValue);
+    setNewLogDate(dateValue);
+  };
 
   // Load existing case data if editing
   useEffect(() => {
@@ -118,10 +123,13 @@ export const CaseFormModal: React.FC<CaseFormModalProps> = ({
       setStatus(caseToEdit.status || 'Pending');
       setStage(caseToEdit.stage || 'Summons');
       setFilingDate(caseToEdit.filingDate || '');
-      setNextHearing(caseToEdit.nextHearing || '');
+      const initialHearingDate = caseToEdit.nextHearing || '';
+      setNextHearing(initialHearingDate);
+      setNewLogDate(initialHearingDate);
       setLastBusiness(caseToEdit.lastBusiness || '');
       setLinkedCase(caseToEdit.linkedCase || '');
       setCategory(caseToEdit.category || 'Tenant vs Landlord & Urban Standz');
+      setNewLogText('');
     } else {
       // Defaults for new case
       setCourt(DEFAULT_COURTS[0]);
@@ -142,15 +150,21 @@ export const CaseFormModal: React.FC<CaseFormModalProps> = ({
       setStage('Summons');
       setFilingDate(new Date().toISOString().split('T')[0]);
       setNextHearing('');
+      setNewLogDate('');
       setLastBusiness('');
       setLinkedCase('');
       setCategory('Tenant vs Landlord & Urban Standz');
+      setNewLogText('');
     }
   }, [caseToEdit]);
 
   const handleAppendHearingEntry = () => {
     if (!newLogText.trim()) return;
-    const [year, month, day] = newLogDate.split('-');
+    const effectiveDate = newLogDate || nextHearing || new Date().toISOString().split('T')[0];
+    if (!newLogDate || !nextHearing) {
+      handleHearingDateChange(effectiveDate);
+    }
+    const [year, month, day] = effectiveDate.split('-');
     const dateFormatted = `${day}/${month}/${year}`;
     const newEntry = `${dateFormatted}: ${newLogText.trim()}`;
     setLastBusiness(prev => prev ? `${prev}\n${newEntry}` : newEntry);
@@ -370,7 +384,7 @@ export const CaseFormModal: React.FC<CaseFormModalProps> = ({
                 <input
                   type="date"
                   value={nextHearing}
-                  onChange={(e) => setNextHearing(e.target.value)}
+                  onChange={(e) => handleHearingDateChange(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-950 border border-amber-500/50 rounded-xl text-xs text-white font-mono focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -596,7 +610,7 @@ export const CaseFormModal: React.FC<CaseFormModalProps> = ({
                 <input
                   type="date"
                   value={newLogDate}
-                  onChange={(e) => setNewLogDate(e.target.value)}
+                  onChange={(e) => handleHearingDateChange(e.target.value)}
                   className="px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-white font-mono shrink-0 sm:w-36"
                 />
                 <input
