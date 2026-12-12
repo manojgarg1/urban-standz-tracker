@@ -76,7 +76,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             type="text"
             value={filters.search}
             onChange={handleSearchChange}
-            placeholder="Search by Case No, CNR, Party Name (Tenant/Landlord), Hall (CCH), Advocate, or Judge..."
+            placeholder="Search Case No, CNR, Party Name, Hall (CCH), Advocate, Judge, or Last Business / Proceedings..."
             className="w-full pl-10 pr-10 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-400 focus:outline-none focus:border-court-500 focus:ring-1 focus:ring-court-500 transition-all"
           />
           {filters.search && (

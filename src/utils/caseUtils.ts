@@ -280,3 +280,66 @@ export function exportToCSV(cases: CaseItem[], filename: string = 'Urban_Standz_
   link.click();
   document.body.removeChild(link);
 }
+
+/**
+ * Match a search query against arbitrary text.
+ * Supports multi-word matching (all words in a group must appear anywhere in text)
+ * and OR syntax using `|` or ` OR ` between groups.
+ */
+export function matchesSearchText(text: string, rawQuery: string): boolean {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return true;
+
+  const rawLower = text.replace(/\s+/g, ' ').toLowerCase();
+  const punctLower = text.replace(/[.,:/()\-_]+/g, ' ').replace(/\s+/g, ' ').toLowerCase();
+  const searchCorpus = `${rawLower} ${punctLower}`;
+
+  const orGroups = trimmed.split(/\s*(?:\||\bOR\b)\s*/i).filter(Boolean);
+  if (orGroups.length === 0) return true;
+
+  return orGroups.some(group => {
+    const tokens = group.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    return tokens.every(token => searchCorpus.includes(token));
+  });
+}
+
+/**
+ * Check if a case matches the global search bar query across identifiers,
+ * parties, counsel, dates, Last Business, and Court Proceedings Timeline entries.
+ */
+export function matchesCaseSearch(c: CaseItem, rawQuery: string): boolean {
+  if (!rawQuery.trim()) return true;
+
+  const timelineEntries = parseLastBusiness(c.lastBusiness || '')
+    .map(entry => `${entry.date} ${entry.text} ${entry.raw}`)
+    .join(' ');
+
+  const fullSearchTarget = [
+    c.registrationNumber,
+    c.cnr,
+    c.court,
+    c.cch,
+    c.judge,
+    c.plaintiff1,
+    c.plaintiff2,
+    c.plaintiff3,
+    c.defendant1,
+    c.defendant2,
+    c.defendant3,
+    c.defendant4,
+    c.advocate,
+    c.stage,
+    c.status,
+    c.category,
+    c.filingDate,
+    formatDisplayDate(c.filingDate),
+    c.nextHearing,
+    formatDisplayDate(c.nextHearing),
+    c.lastBusiness,
+    timelineEntries,
+    c.linkedCase
+  ].filter(Boolean).join(' ');
+
+  return matchesSearchText(fullSearchTarget, rawQuery);
+}
+

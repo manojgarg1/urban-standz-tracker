@@ -21,7 +21,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { CaseItem } from '../types';
-import { formatDisplayDate, getHearingUrgency, parseLastBusiness, isMissedUpdate } from '../utils/caseUtils';
+import { formatDisplayDate, getHearingUrgency, parseLastBusiness, isMissedUpdate, matchesSearchText } from '../utils/caseUtils';
 
 interface CaseDetailModalProps {
   caseItem: CaseItem | null;
@@ -65,9 +65,8 @@ export const CaseDetailModal: React.FC<CaseDetailModalProps> = ({
   const parsedBusiness = parseLastBusiness(caseItem.lastBusiness);
 
   const filteredBusiness = searchQuery.trim()
-    ? parsedBusiness.filter(entry => 
-        entry.date.toLowerCase().includes(searchQuery.toLowerCase()) || 
-        entry.text.toLowerCase().includes(searchQuery.toLowerCase())
+    ? parsedBusiness.filter(entry =>
+        matchesSearchText(`${entry.date} ${entry.text} ${entry.raw}`, searchQuery)
       )
     : parsedBusiness;
 

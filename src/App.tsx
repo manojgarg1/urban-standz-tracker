@@ -59,7 +59,7 @@ import {
   saveNews, 
   deleteNews 
 } from './services/newsService';
-import { exportToExcel, exportToCSV, getHearingUrgency, isMissedUpdate } from './utils/caseUtils';
+import { exportToExcel, exportToCSV, getHearingUrgency, isMissedUpdate, matchesCaseSearch } from './utils/caseUtils';
 import { Scale, Loader2, Info } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -145,31 +145,8 @@ export const App: React.FC = () => {
   const filteredCases = useMemo(() => {
     return cases.filter(c => {
       // 1. Search Query
-      if (filters.search.trim()) {
-        const query = filters.search.toLowerCase().trim();
-        const fullSearchTarget = [
-          c.registrationNumber,
-          c.cnr,
-          c.court,
-          c.cch,
-          c.judge,
-          c.plaintiff1,
-          c.plaintiff2,
-          c.plaintiff3,
-          c.defendant1,
-          c.defendant2,
-          c.defendant3,
-          c.defendant4,
-          c.advocate,
-          c.stage,
-          c.status,
-          c.lastBusiness,
-          c.linkedCase
-        ].filter(Boolean).join(' ').toLowerCase();
-
-        if (!fullSearchTarget.includes(query)) {
-          return false;
-        }
+      if (filters.search.trim() && !matchesCaseSearch(c, filters.search)) {
+        return false;
       }
 
       // 2. Court Filter
