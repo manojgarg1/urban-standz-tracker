@@ -2273,5 +2273,30 @@
     "linkedCase": "",
     "category": "Criminal / Cheating / 138 NI Act",
     "updatedAt": "2026-12-15T09:16:00.000Z"
+  },
+  {
+    "id": "case-92",
+    "serialNumber": 92,
+    "court": "Principal City Civil & Sessions Court",
+    "cch": "4-CCH25",
+    "judge": "III ADDL. CITY CIVIL AND SESSIONS JUDGE",
+    "cnr": "KABC010370312026",
+    "registrationNumber": "O.S./9212/2026",
+    "plaintiff1": "HARIPRIYA NANDYALA",
+    "plaintiff2": "Y SHANMUGAM",
+    "plaintiff3": "",
+    "defendant1": "URBAN STANDZ PVT LTD",
+    "defendant2": "CHINTAN RAJENDRAN",
+    "defendant3": "",
+    "defendant4": "",
+    "advocate": "SHIVASHANKARA Y D",
+    "status": "Pending",
+    "stage": "NOTICE",
+    "filingDate": "2026-12-08",
+    "nextHearing": "2026-12-19",
+    "lastBusiness": "09/12/2026: Learned counsel for plaintiff absent. For compliance of office objections by 19.12.2026.",
+    "linkedCase": "",
+    "category": "Tenant vs Landlord & Urban Standz",
+    "updatedAt": "2026-12-15T09:19:00.000Z"
   }
 ]
