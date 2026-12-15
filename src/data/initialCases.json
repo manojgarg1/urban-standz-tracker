@@ -2248,5 +2248,30 @@
     "linkedCase": "",
     "category": "Tenant vs Landlord & Urban Standz",
     "updatedAt": "2026-12-08T03:35:00.000Z"
+  },
+  {
+    "id": "case-91",
+    "serialNumber": 91,
+    "court": "Chief Judicial Magistrate, Bengaluru City",
+    "cch": "1348-XXXVI",
+    "judge": "XXXVI ADDL CHIEF JUDICIAL MAGISTRATE",
+    "cnr": "KABC031136182026",
+    "registrationNumber": "C.C./84741/2026",
+    "plaintiff1": "M JAYALAKSHMI",
+    "plaintiff2": "",
+    "plaintiff3": "",
+    "defendant1": "URBAN STANDZ PRIVATE LIMITED",
+    "defendant2": "NITHIN H",
+    "defendant3": "",
+    "defendant4": "",
+    "advocate": "",
+    "status": "Pending",
+    "stage": "SUMMONS",
+    "filingDate": "2026-12-08",
+    "nextHearing": "2027-02-16",
+    "lastBusiness": "14/12/2026: No representation. Reissue the same by",
+    "linkedCase": "",
+    "category": "Criminal / Cheating / 138 NI Act",
+    "updatedAt": "2026-12-15T09:16:00.000Z"
   }
 ]
