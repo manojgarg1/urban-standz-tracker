@@ -282,9 +282,59 @@ export function exportToCSV(cases: CaseItem[], filename: string = 'Urban_Standz_
 }
 
 /**
+ * Normalize common British/American spelling variants and frequent court-record typos
+ * so searches like "judgement", "ex parte", "vakalath", etc. match reliably.
+ */
+const SEARCH_VARIANT_RULES: Array<[RegExp, string]> = [
+  [/\bjudgements\b/g, 'judgments'],
+  [/\bjudgement\b/g, 'judgment'],
+  [/\bex[\s-]+parte\b/g, 'exparte'],
+  [/\bstatus[\s-]+quo\b/g, 'statusquo'],
+  [/\bin[\s-]+force\b/g, 'inforce'],
+  [/\boff[\s-]+court\b/g, 'offcourt'],
+  [/\bvakalath?(?:nama)?\b/g, 'vakalat'],
+  [/\backnowledgements?\b/g, 'acknowledgment'],
+  [/\backnowledgments?\b/g, 'acknowledgment'],
+  [/\bcancelled\b/g, 'canceled'],
+  [/\blicence\b/g, 'license'],
+  [/\bfavour(?:ably)?\b/g, 'favor'],
+  [/\bhonourable\b/g, 'honorable'],
+  [/\bnotarised\b/g, 'notarized'],
+  [/\bauthorised\b/g, 'authorized'],
+  [/\binstalment\b/g, 'installment'],
+  [/\bdefence\b/g, 'defense'],
+  [/\binjuction\b/g, 'injunction'],
+  [/\bposession\b/g, 'possession'],
+  [/\bconvinience\b/g, 'convenience'],
+  [/\babayance\b/g, 'abeyance'],
+  [/\bagremenet\b/g, 'agreement'],
+  [/\btresspasser\b/g, 'trespasser'],
+  [/\binterferring\b/g, 'interfering'],
+  [/\bpeacefull\b/g, 'peaceful'],
+  [/\bthrugh\b/g, 'through'],
+  [/\bseriel\b/g, 'serial'],
+  [/\bfallowing\b/g, 'following'],
+  [/\bproceds\b/g, 'proceeds'],
+  [/\breveales\b/g, 'reveals'],
+  [/\baccsued\b/g, 'accused'],
+  [/\badalath\b/g, 'adalat'],
+  [/\brespondant\b/g, 'respondent'],
+  [/\bdefendent\b/g, 'defendant'],
+  [/\bcomplainent\b/g, 'complainant'],
+];
+
+function normalizeSearchVariants(input: string): string {
+  let out = input.toLowerCase();
+  for (const [pattern, replacement] of SEARCH_VARIANT_RULES) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+/**
  * Match a search query against arbitrary text.
- * Supports multi-word matching (all words in a group must appear anywhere in text)
- * and OR syntax using `|` or ` OR ` between groups.
+ * Supports multi-word matching (all words in a group must appear anywhere in text),
+ * spelling/typo normalization, and OR syntax using `|` or ` OR ` between groups.
  */
 export function matchesSearchText(text: string, rawQuery: string): boolean {
   const trimmed = rawQuery.trim();
@@ -292,14 +342,20 @@ export function matchesSearchText(text: string, rawQuery: string): boolean {
 
   const rawLower = text.replace(/\s+/g, ' ').toLowerCase();
   const punctLower = text.replace(/[.,:/()\-_]+/g, ' ').replace(/\s+/g, ' ').toLowerCase();
-  const searchCorpus = `${rawLower} ${punctLower}`;
+  const variantLower = normalizeSearchVariants(punctLower);
+  const searchCorpus = `${rawLower} ${punctLower} ${variantLower}`;
 
   const orGroups = trimmed.split(/\s*(?:\||\bOR\b)\s*/i).filter(Boolean);
   if (orGroups.length === 0) return true;
 
   return orGroups.some(group => {
-    const tokens = group.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    return tokens.every(token => searchCorpus.includes(token));
+    const rawTokens = group.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const normalizedGroup = normalizeSearchVariants(group.replace(/[.,:/()\-_]+/g, ' '));
+    const normalizedTokens = normalizedGroup.trim().split(/\s+/).filter(Boolean);
+    return (
+      normalizedTokens.every(token => searchCorpus.includes(token)) ||
+      rawTokens.every(token => searchCorpus.includes(token))
+    );
   });
 }
 
