@@ -970,9 +970,9 @@
     "filingDate": "2026-06-01",
     "nextHearing": "2026-12-07",
     "lastBusiness": "02/06/2026: Plaintiff counsel present and produced the documents with a memo and same is kept in the file. The plaintiff counsel addressed the argument on I.A.No.1 wherein exparte T.I is sought. For orders by 03.06.2026.\n03/06/2026: Ex-parte Temporary Injunction, as sought in I.A.No.I, is granted till next date of hearing. Issue ex-parte Temporary Injunction order, suit summons and notice on I.A.No.1 to the defendants, subject to compliance with Order XXXIX Rule 3(a) of CPC and after confirming that required process fee is paid. Returnable by 09.07.2026.\n09/07/2026: O.S. 3735/2026 Existing T.I is extended till next date of hearing. deficit process fee Rs.17/- is paid. Issue notice of I.A.No.1 and summons to the defendants by 19.08.2026.\n19/08/2026: Existing T.I is extended till next date of hearing. Issue summons to the defendants through speed post by 28.09.2026.\n28/09/2026: Existing T.I is extended till next date of hearing. Issue summons and notice of I.A.No.1 to the defendants by 13.11.2026.\n13/11/2026: Existing T.I is extended till next date of hearing. Summons and notice of IA no.1 returned unserved as address vacated and door locked. For steps by 07.12.2026.",
-    "linkedCase": "",
+    "linkedCase": "O.S./9712/2026",
     "category": "Tenant vs Landlord & Urban Standz",
-    "updatedAt": "2026-11-14T09:30:00.000Z"
+    "updatedAt": "2026-12-30T12:36:00.000Z"
   },
   {
     "id": "case-40",
@@ -2448,5 +2448,30 @@
     "linkedCase": "O.S./9023/2026",
     "category": "Landlord vs Tenant & Urban Standz",
     "updatedAt": "2026-12-17T09:33:00.000Z"
+  },
+  {
+    "id": "case-99",
+    "serialNumber": 99,
+    "court": "Principal City Civil & Sessions Court",
+    "cch": "7-CCH11 VI",
+    "judge": "VI ADDL. CITY CIVIL AND SESSIONS JUDGE",
+    "cnr": "KABC010384592026",
+    "registrationNumber": "O.S./9712/2026",
+    "plaintiff1": "Masood Ali",
+    "plaintiff2": "",
+    "plaintiff3": "",
+    "defendant1": "Urban Standz Private Limited Represented by its managing director, Mr Nithin Honne Gowda",
+    "defendant2": "Zainab Tanveer",
+    "defendant3": "",
+    "defendant4": "",
+    "advocate": "SHRUTHI G H",
+    "status": "Pending",
+    "stage": "SUMMONS",
+    "filingDate": "2026-12-19",
+    "nextHearing": "2027-02-25",
+    "lastBusiness": "19/12/2026: Case is called out. Heard the arguments of Learned Counsel for plaintiff on IA No.1 and perused the materials on record. Plaintiff has filed this suit against the Defendant seeking the relief of eviction and recovery of arrears of rent. As per the documents produced by the plaintiff, the plaintiff purchased the suit property under the registered sale deed dated 17-08-2005 and he has produced e-khatha which is in the name of plaintiff and he has also produced tax paid receipt in respect of suit property. He has produced the rental agreement entered into between plaintiff and Defendant on 10-04-2025 and there is clause for subletting by the Defendant and right to sub-let is reserve with plaintiff. But in the reply notice given by the Defendant at page No.67, he alleged to have entered into lease cum rental agreement dated 11-06-2025 with third party. The plaintiff is under apprehension that the Defendants may alienate or create third party in respect of suit property during the pendency of the suit. On perusal of the documents the plaintiff has made out prima facie case and balance of convenience. If exparte temporary injunction order not granted, plaintiff will be put to loss and hardship. So I feel it just and proper to grant exparte temporary injunction as prayed in the application till next date of hearing. So I proceed to pass the following: ORDER Pending the hearing and final disposal of I.A.No.1, exparte temporary injunction order is granted restraining the defendant No.2 from creating third party right in respect of suit property till next date of hearing. Plaintiff shall comply with Order XXXIX Rule 3 of CPC. Issue exparte temporary injunction order, notice of I.A.No.1 and suit summons to the defendants through Court process and registered post if process fee paid and postal covers with postal stamps furnished. For return of summons. Call on: 25-02-2027",
+    "linkedCase": "O.S./3735/2026",
+    "category": "Landlord vs Tenant & Urban Standz",
+    "updatedAt": "2026-12-30T12:36:00.000Z"
   }
 ]
