@@ -250,18 +250,50 @@ async function deleteCalendarEvent(calendarId, token, eventId) {
   throw new Error(data?.error?.message || `Google Calendar DELETE failed (${res.status})`);
 }
 
-async function upsertCalendarEvent(calendarId, token, caseItem) {
-  const eventId = buildGoogleEventId(caseItem.id);
-  const statusLower = (caseItem.status || '').toLowerCase();
+async function fetchExistingEventsMap(calendarId, token) {
+  const map = new Map();
+  let pageToken = '';
 
-  if (statusLower === 'disposed' || !isValidIsoDate(caseItem.nextHearing)) {
-    return await deleteCalendarEvent(calendarId, token, eventId);
+  try {
+    do {
+      const params = new URLSearchParams({
+        maxResults: '2500',
+        showDeleted: 'false',
+        fields: 'nextPageToken,items(id,summary,location,description,status,start)'
+      });
+      if (pageToken) params.set('pageToken', pageToken);
+
+      const url = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events?${params.toString()}`;
+      const { res, data } = await calendarFetchWithRetry(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) return null;
+
+      for (const item of data.items || []) {
+        if (item.id) map.set(item.id, item);
+      }
+      pageToken = data.nextPageToken || '';
+    } while (pageToken);
+
+    return map;
+  } catch {
+    return null;
   }
+}
 
-  const eventBody = buildGoogleEventBody(caseItem);
-  const eventUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+function isSameCalendarEvent(existing, eventBody) {
+  return (
+    existing &&
+    existing.status === 'confirmed' &&
+    (existing.start?.date || '') === eventBody.start.date &&
+    (existing.summary || '') === eventBody.summary &&
+    (existing.location || '') === eventBody.location &&
+    (existing.description || '') === eventBody.description
+  );
+}
 
-  // Try PATCH first (updates existing or revives cancelled event)
+async function patchCalendarEvent(eventUrl, token, eventBody, eventId) {
   const { res: patchRes, data: patchData } = await calendarFetchWithRetry(eventUrl, {
     method: 'PATCH',
     headers: {
@@ -272,15 +304,69 @@ async function upsertCalendarEvent(calendarId, token, caseItem) {
   });
 
   if (patchRes.ok) {
-    return { action: 'updated', eventId, htmlLink: patchData.htmlLink || '' };
+    return { ok: true, result: { action: 'updated', eventId, htmlLink: patchData.htmlLink || '' } };
+  }
+  return { ok: false, status: patchRes.status, data: patchData };
+}
+
+async function upsertCalendarEvent(calendarId, token, caseItem, existingMap = null) {
+  const eventId = buildGoogleEventId(caseItem.id);
+  const statusLower = (caseItem.status || '').toLowerCase();
+
+  if (statusLower === 'disposed' || !isValidIsoDate(caseItem.nextHearing)) {
+    if (existingMap && !existingMap.has(eventId)) {
+      return { action: 'skipped', eventId };
+    }
+    return await deleteCalendarEvent(calendarId, token, eventId);
   }
 
-  if (patchRes.status !== 404) {
-    throw new Error(patchData?.error?.message || `Google Calendar PATCH failed (${patchRes.status})`);
+  const eventBody = buildGoogleEventBody(caseItem);
+  const eventUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const insertUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events`;
+
+  if (existingMap) {
+    const existing = existingMap.get(eventId);
+    if (existing) {
+      if (isSameCalendarEvent(existing, eventBody)) {
+        return { action: 'unchanged', eventId };
+      }
+      const patched = await patchCalendarEvent(eventUrl, token, eventBody, eventId);
+      if (patched.ok) return patched.result;
+      throw new Error(patched.data?.error?.message || `Google Calendar PATCH failed (${patched.status})`);
+    }
+
+    // Not in active events list -> try INSERT directly (saves a 404 PATCH call)
+    const { res: postRes, data: postData } = await calendarFetchWithRetry(insertUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ id: eventId, ...eventBody })
+    });
+
+    if (postRes.ok) {
+      return { action: 'created', eventId, htmlLink: postData.htmlLink || '' };
+    }
+
+    // 409 means a previously deleted/cancelled event holds this deterministic ID -> PATCH revives it
+    if (postRes.status === 409) {
+      const patched = await patchCalendarEvent(eventUrl, token, eventBody, eventId);
+      if (patched.ok) return patched.result;
+      throw new Error(patched.data?.error?.message || `Google Calendar PATCH failed (${patched.status})`);
+    }
+
+    throw new Error(postData?.error?.message || `Google Calendar INSERT failed (${postRes.status})`);
+  }
+
+  // Single-item path (no existingMap): Try PATCH first (updates existing or revives cancelled event)
+  const patched = await patchCalendarEvent(eventUrl, token, eventBody, eventId);
+  if (patched.ok) return patched.result;
+  if (patched.status !== 404) {
+    throw new Error(patched.data?.error?.message || `Google Calendar PATCH failed (${patched.status})`);
   }
 
   // Not found -> INSERT with deterministic ID
-  const insertUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events`;
   const { res: postRes, data: postData } = await calendarFetchWithRetry(insertUrl, {
     method: 'POST',
     headers: {
@@ -334,10 +420,13 @@ export async function syncAllCasesToGoogleCalendar(cases) {
   }
 
   const token = await getGoogleAccessToken(cfg.credentials);
+  const existingMap = await fetchExistingEventsMap(cfg.calendarId, token);
+
   const results = {
     total: cases.length,
     created: 0,
     updated: 0,
+    unchanged: 0,
     synced: 0,
     deleted: 0,
     failed: 0,
@@ -350,12 +439,15 @@ export async function syncAllCasesToGoogleCalendar(cases) {
     await Promise.all(
       batch.map(async (c) => {
         try {
-          const r = await upsertCalendarEvent(cfg.calendarId, token, c);
+          const r = await upsertCalendarEvent(cfg.calendarId, token, c, existingMap);
           if (r.action === 'created') {
             results.created += 1;
             results.synced += 1;
           } else if (r.action === 'updated') {
             results.updated += 1;
+            results.synced += 1;
+          } else if (r.action === 'unchanged') {
+            results.unchanged += 1;
             results.synced += 1;
           } else if (r.action === 'deleted') {
             results.deleted += 1;
