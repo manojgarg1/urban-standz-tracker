@@ -96,7 +96,7 @@ export async function deleteCaseFromGCal(caseId: string): Promise<GoogleCalendar
 }
 
 export async function syncAllCasesToGCal(cases: CaseItem[]): Promise<GoogleCalendarSyncResult> {
-  const CHUNK_SIZE = 15;
+  const CHUNK_SIZE = 10;
   const aggregate: GoogleCalendarSyncResult = {
     ok: true,
     configured: true,
@@ -125,6 +125,9 @@ export async function syncAllCasesToGCal(cases: CaseItem[]): Promise<GoogleCalen
     aggregate.failed = (aggregate.failed || 0) + (res.failed || 0);
     if (Array.isArray(res.errors) && res.errors.length > 0) {
       aggregate.errors = [...(aggregate.errors || []), ...res.errors].slice(0, 10);
+    }
+    if (i + CHUNK_SIZE < cases.length) {
+      await new Promise(resolve => setTimeout(resolve, 250));
     }
   }
 

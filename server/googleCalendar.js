@@ -210,17 +210,44 @@ export function buildGoogleEventBody(caseItem) {
   };
 }
 
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function calendarFetchWithRetry(url, options, maxRetries = 3) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const res = await fetch(url, options);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok || res.status === 404 || res.status === 410) {
+      return { res, data };
+    }
+
+    const msg = String(data?.error?.message || '').toLowerCase();
+    const reasons = Array.isArray(data?.error?.errors)
+      ? data.error.errors.map(e => String(e.reason || '').toLowerCase())
+      : [];
+    const isRateLimit =
+      res.status === 429 ||
+      (res.status === 403 && (msg.includes('rate limit') || reasons.some(r => r.includes('ratelimit'))));
+    const isTransient = isRateLimit || res.status >= 500;
+
+    if (!isTransient || attempt === maxRetries) {
+      return { res, data };
+    }
+
+    const delayMs = 600 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
+    await sleep(delayMs);
+  }
+}
+
 async function deleteCalendarEvent(calendarId, token, eventId) {
   const url = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
-  const res = await fetch(url, {
+  const { res, data } = await calendarFetchWithRetry(url, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` }
   });
   if (res.status === 404 || res.status === 410 || res.ok) {
     return { action: 'deleted', eventId };
   }
-  const errBody = await res.json().catch(() => ({}));
-  throw new Error(errBody?.error?.message || `Google Calendar DELETE failed (${res.status})`);
+  throw new Error(data?.error?.message || `Google Calendar DELETE failed (${res.status})`);
 }
 
 async function upsertCalendarEvent(calendarId, token, caseItem) {
@@ -235,7 +262,7 @@ async function upsertCalendarEvent(calendarId, token, caseItem) {
   const eventUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
 
   // Try PATCH first (updates existing or revives cancelled event)
-  const patchRes = await fetch(eventUrl, {
+  const { res: patchRes, data: patchData } = await calendarFetchWithRetry(eventUrl, {
     method: 'PATCH',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -245,18 +272,16 @@ async function upsertCalendarEvent(calendarId, token, caseItem) {
   });
 
   if (patchRes.ok) {
-    const data = await patchRes.json().catch(() => ({}));
-    return { action: 'updated', eventId, htmlLink: data.htmlLink || '' };
+    return { action: 'updated', eventId, htmlLink: patchData.htmlLink || '' };
   }
 
   if (patchRes.status !== 404) {
-    const errBody = await patchRes.json().catch(() => ({}));
-    throw new Error(errBody?.error?.message || `Google Calendar PATCH failed (${patchRes.status})`);
+    throw new Error(patchData?.error?.message || `Google Calendar PATCH failed (${patchRes.status})`);
   }
 
   // Not found -> INSERT with deterministic ID
   const insertUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events`;
-  const postRes = await fetch(insertUrl, {
+  const { res: postRes, data: postData } = await calendarFetchWithRetry(insertUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -266,12 +291,10 @@ async function upsertCalendarEvent(calendarId, token, caseItem) {
   });
 
   if (postRes.ok) {
-    const data = await postRes.json().catch(() => ({}));
-    return { action: 'created', eventId, htmlLink: data.htmlLink || '' };
+    return { action: 'created', eventId, htmlLink: postData.htmlLink || '' };
   }
 
-  const postErr = await postRes.json().catch(() => ({}));
-  throw new Error(postErr?.error?.message || `Google Calendar INSERT failed (${postRes.status})`);
+  throw new Error(postData?.error?.message || `Google Calendar INSERT failed (${postRes.status})`);
 }
 
 /**
@@ -321,7 +344,7 @@ export async function syncAllCasesToGoogleCalendar(cases) {
     errors: []
   };
 
-  const BATCH_SIZE = 6;
+  const BATCH_SIZE = 2;
   for (let i = 0; i < cases.length; i += BATCH_SIZE) {
     const batch = cases.slice(i, i + BATCH_SIZE);
     await Promise.all(
@@ -348,7 +371,7 @@ export async function syncAllCasesToGoogleCalendar(cases) {
       })
     );
     if (i + BATCH_SIZE < cases.length) {
-      await new Promise(resolve => setTimeout(resolve, 80));
+      await sleep(250);
     }
   }
 
