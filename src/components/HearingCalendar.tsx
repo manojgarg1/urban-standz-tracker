@@ -130,16 +130,40 @@ export const HearingCalendar: React.FC<HearingCalendarProps> = ({
         </div>
       )}
 
-      {isAdmin && syncResult && !syncResult.skipped && (
-        <div className="bg-emerald-950/40 border border-emerald-700/50 rounded-xl px-4 py-3 text-xs text-emerald-200 flex items-center gap-2.5">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>
-            Google Calendar sync complete: <strong>{syncResult.synced ?? 0}</strong> active hearings synced,{' '}
-            <strong>{syncResult.deleted ?? 0}</strong> disposed/unscheduled cleaned up
-            {syncResult.failed ? `, ${syncResult.failed} failed` : ''}.
-          </span>
-        </div>
-      )}
+      {isAdmin && syncResult && !syncResult.skipped && (() => {
+        const syncedCount = syncResult.synced ?? ((syncResult.created || 0) + (syncResult.updated || 0));
+        const hasFailures = (syncResult.failed || 0) > 0;
+        const firstError = syncResult.errors?.[0]?.error;
+        return (
+          <div
+            className={`rounded-xl px-4 py-3 text-xs flex items-start gap-2.5 border ${
+              hasFailures && syncedCount === 0
+                ? 'bg-red-950/40 border-red-700/50 text-red-200'
+                : hasFailures
+                ? 'bg-amber-950/40 border-amber-700/50 text-amber-200'
+                : 'bg-emerald-950/40 border-emerald-700/50 text-emerald-200'
+            }`}
+          >
+            {hasFailures ? (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            )}
+            <div>
+              <span>
+                Google Calendar sync complete: <strong>{syncedCount}</strong> active hearings synced,{' '}
+                <strong>{syncResult.deleted ?? 0}</strong> disposed/unscheduled cleaned up
+                {hasFailures ? `, ${syncResult.failed} failed` : ''}.
+              </span>
+              {firstError && (
+                <p className="mt-1 font-mono text-[11px] opacity-90">
+                  Error detail: {firstError}
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {isAdmin && syncError && (
         <div className="bg-red-950/40 border border-red-700/50 rounded-xl px-4 py-3 text-xs text-red-200 flex items-center gap-2.5">

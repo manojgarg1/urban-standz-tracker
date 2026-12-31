@@ -315,21 +315,28 @@ export async function syncAllCasesToGoogleCalendar(cases) {
     total: cases.length,
     created: 0,
     updated: 0,
+    synced: 0,
     deleted: 0,
     failed: 0,
     errors: []
   };
 
-  const BATCH_SIZE = 4;
+  const BATCH_SIZE = 6;
   for (let i = 0; i < cases.length; i += BATCH_SIZE) {
     const batch = cases.slice(i, i + BATCH_SIZE);
     await Promise.all(
       batch.map(async (c) => {
         try {
           const r = await upsertCalendarEvent(cfg.calendarId, token, c);
-          if (r.action === 'created') results.created += 1;
-          else if (r.action === 'updated') results.updated += 1;
-          else if (r.action === 'deleted') results.deleted += 1;
+          if (r.action === 'created') {
+            results.created += 1;
+            results.synced += 1;
+          } else if (r.action === 'updated') {
+            results.updated += 1;
+            results.synced += 1;
+          } else if (r.action === 'deleted') {
+            results.deleted += 1;
+          }
         } catch (err) {
           results.failed += 1;
           results.errors.push({
@@ -341,7 +348,7 @@ export async function syncAllCasesToGoogleCalendar(cases) {
       })
     );
     if (i + BATCH_SIZE < cases.length) {
-      await new Promise(resolve => setTimeout(resolve, 120));
+      await new Promise(resolve => setTimeout(resolve, 80));
     }
   }
 

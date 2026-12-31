@@ -19,6 +19,8 @@ export interface GoogleCalendarSyncResult {
   reason?: string;
   message?: string;
   total?: number;
+  created?: number;
+  updated?: number;
   synced?: number;
   deleted?: number;
   failed?: number;
@@ -94,5 +96,37 @@ export async function deleteCaseFromGCal(caseId: string): Promise<GoogleCalendar
 }
 
 export async function syncAllCasesToGCal(cases: CaseItem[]): Promise<GoogleCalendarSyncResult> {
-  return postSync({ action: 'bulk', cases });
+  const CHUNK_SIZE = 15;
+  const aggregate: GoogleCalendarSyncResult = {
+    ok: true,
+    configured: true,
+    total: cases.length,
+    created: 0,
+    updated: 0,
+    synced: 0,
+    deleted: 0,
+    failed: 0,
+    errors: []
+  };
+
+  for (let i = 0; i < cases.length; i += CHUNK_SIZE) {
+    const chunk = cases.slice(i, i + CHUNK_SIZE);
+    const res = await postSync({ action: 'bulk', cases: chunk });
+    if (res.skipped && res.configured === false) {
+      return res;
+    }
+    const chunkCreated = res.created || 0;
+    const chunkUpdated = res.updated || 0;
+    const chunkSynced = res.synced ?? (chunkCreated + chunkUpdated);
+    aggregate.created = (aggregate.created || 0) + chunkCreated;
+    aggregate.updated = (aggregate.updated || 0) + chunkUpdated;
+    aggregate.synced = (aggregate.synced || 0) + chunkSynced;
+    aggregate.deleted = (aggregate.deleted || 0) + (res.deleted || 0);
+    aggregate.failed = (aggregate.failed || 0) + (res.failed || 0);
+    if (Array.isArray(res.errors) && res.errors.length > 0) {
+      aggregate.errors = [...(aggregate.errors || []), ...res.errors].slice(0, 10);
+    }
+  }
+
+  return aggregate;
 }
