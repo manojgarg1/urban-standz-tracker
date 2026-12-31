@@ -1,0 +1,349 @@
+import crypto from 'crypto';
+
+const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3';
+const BASE32HEX = '0123456789abcdefghijklmnopqrstuv';
+
+let cachedToken = null;
+let cachedTokenExpiresAt = 0;
+
+/**
+ * Check if Google Calendar service account credentials and target calendar ID exist.
+ */
+export function getGoogleCalendarConfig() {
+  const rawJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '';
+  const calendarId = (process.env.GOOGLE_CALENDAR_ID || '').trim();
+
+  if (!rawJson.trim() || !calendarId) {
+    return { configured: false, calendarId: '', credentials: null };
+  }
+
+  let credentials = null;
+  try {
+    credentials = JSON.parse(rawJson);
+  } catch {
+    try {
+      const decoded = Buffer.from(rawJson.trim(), 'base64').toString('utf8');
+      credentials = JSON.parse(decoded);
+    } catch {
+      return { configured: false, calendarId, credentials: null, parseError: true };
+    }
+  }
+
+  if (!credentials?.client_email || !credentials?.private_key) {
+    return { configured: false, calendarId, credentials: null, parseError: true };
+  }
+
+  return { configured: true, calendarId, credentials };
+}
+
+/**
+ * Verify admin authorization token for sync requests.
+ */
+export function isAuthorizedSyncRequest(req) {
+  const authHeader = req.headers?.authorization || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const expected = (
+    process.env.CALENDAR_SYNC_SECRET ||
+    process.env.ADMIN_PASSWORD ||
+    'Manoj070371@@'
+  ).trim();
+  return Boolean(token) && token === expected;
+}
+
+function base64UrlEncode(input) {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+/**
+ * Obtain a Google OAuth2 access token using a Service Account JWT assertion.
+ */
+async function getGoogleAccessToken(credentials) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (cachedToken && cachedTokenExpiresAt - 60 > nowSec) {
+    return cachedToken;
+  }
+
+  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claimSet = base64UrlEncode(
+    JSON.stringify({
+      iss: credentials.client_email,
+      scope: CALENDAR_SCOPE,
+      aud: TOKEN_URL,
+      exp: nowSec + 3600,
+      iat: nowSec
+    })
+  );
+
+  const signingInput = `${header}.${claimSet}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(signingInput);
+  signer.end();
+  const privateKey = credentials.private_key.replace(/\\n/g, '\n');
+  const signature = base64UrlEncode(signer.sign(privateKey));
+  const jwt = `${signingInput}.${signature}`;
+
+  const tokenRes = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt
+    })
+  });
+
+  const tokenJson = await tokenRes.json().catch(() => ({}));
+  if (!tokenRes.ok || !tokenJson.access_token) {
+    throw new Error(tokenJson.error_description || tokenJson.error || 'Failed to authenticate with Google Calendar API');
+  }
+
+  cachedToken = tokenJson.access_token;
+  cachedTokenExpiresAt = nowSec + (tokenJson.expires_in || 3600);
+  return cachedToken;
+}
+
+/**
+ * Encode any case ID into a deterministic base32hex string ([0-9a-v], 5..1024 chars)
+ * so Google Calendar patches existing events in place without creating duplicates.
+ */
+export function buildGoogleEventId(caseId) {
+  const raw = `us-${String(caseId || '').trim()}`;
+  const bytes = Buffer.from(raw, 'utf8');
+  let bits = 0;
+  let value = 0;
+  let output = '';
+
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32HEX[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32HEX[(value << (5 - bits)) & 31];
+  }
+  return output.slice(0, 100);
+}
+
+function getNextIsoDate(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + 1));
+  return dt.toISOString().split('T')[0];
+}
+
+function isValidIsoDate(dateStr) {
+  return typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim());
+}
+
+/**
+ * Build the Google Calendar event payload with full case details and hearing history.
+ */
+export function buildGoogleEventBody(caseItem) {
+  const dateStr = (caseItem.nextHearing || '').trim();
+  const plaintiffs = [caseItem.plaintiff1, caseItem.plaintiff2, caseItem.plaintiff3]
+    .filter(Boolean)
+    .join(', ');
+  const defendants = [caseItem.defendant1, caseItem.defendant2, caseItem.defendant3, caseItem.defendant4]
+    .filter(Boolean)
+    .join(', ');
+
+  const stageLabel = caseItem.stage ? ` (${caseItem.stage})` : '';
+  const summary = `[${caseItem.registrationNumber}] ${plaintiffs || 'Petitioner'} vs ${defendants || 'Urban Standz'}${stageLabel}`;
+
+  const location = [
+    caseItem.court,
+    caseItem.cch ? `Hall/CCH: ${caseItem.cch}` : ''
+  ].filter(Boolean).join(' — ');
+
+  const ecourtsUrl = caseItem.cnr
+    ? `https://services.ecourts.gov.in/ecourtindia_v6/?p=home/index&app_token=eCourts&cno=${encodeURIComponent(caseItem.cnr)}`
+    : '';
+
+  const lines = [
+    `CASE DETAILS — URBAN STANDZ LEGAL TRACKER`,
+    `==========================================`,
+    `Case Number: ${caseItem.registrationNumber || '—'}`,
+    `CNR Number: ${caseItem.cnr || '—'}`,
+    ecourtsUrl ? `eCourts Link: ${ecourtsUrl}` : '',
+    `Court: ${caseItem.court || '—'}`,
+    `Hall / CCH: ${caseItem.cch || '—'}`,
+    `Presiding Judge: ${caseItem.judge || '—'}`,
+    `Lawyer / Advocate: ${caseItem.advocate || 'Not recorded'}`,
+    `Status: ${caseItem.status || 'Pending'}`,
+    `Stage: ${caseItem.stage || '—'}`,
+    `Filing Date: ${caseItem.filingDate || '—'}`,
+    `Next Hearing Date: ${dateStr}`,
+    `Category: ${caseItem.category || '—'}`,
+    caseItem.linkedCase ? `Linked Cross-Suit: ${caseItem.linkedCase}` : '',
+    ``,
+    `PARTIES`,
+    `------------------------------------------`,
+    `Plaintiff(s): ${plaintiffs || '—'}`,
+    `Defendant(s): ${defendants || '—'}`,
+    ``,
+    `CASE HISTORY / LAST BUSINESS`,
+    `------------------------------------------`,
+    caseItem.lastBusiness?.trim() || 'No proceedings recorded yet.'
+  ].filter(line => line !== '');
+
+  return {
+    summary,
+    location,
+    description: lines.join('\n'),
+    status: 'confirmed',
+    start: { date: dateStr },
+    end: { date: getNextIsoDate(dateStr) },
+    reminders: {
+      useDefault: false,
+      overrides: [
+        { method: 'popup', minutes: 1440 }, // 1 day before
+        { method: 'popup', minutes: 120 }   // 2 hours before
+      ]
+    }
+  };
+}
+
+async function deleteCalendarEvent(calendarId, token, eventId) {
+  const url = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (res.status === 404 || res.status === 410 || res.ok) {
+    return { action: 'deleted', eventId };
+  }
+  const errBody = await res.json().catch(() => ({}));
+  throw new Error(errBody?.error?.message || `Google Calendar DELETE failed (${res.status})`);
+}
+
+async function upsertCalendarEvent(calendarId, token, caseItem) {
+  const eventId = buildGoogleEventId(caseItem.id);
+  const statusLower = (caseItem.status || '').toLowerCase();
+
+  if (statusLower === 'disposed' || !isValidIsoDate(caseItem.nextHearing)) {
+    return await deleteCalendarEvent(calendarId, token, eventId);
+  }
+
+  const eventBody = buildGoogleEventBody(caseItem);
+  const eventUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+
+  // Try PATCH first (updates existing or revives cancelled event)
+  const patchRes = await fetch(eventUrl, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(eventBody)
+  });
+
+  if (patchRes.ok) {
+    const data = await patchRes.json().catch(() => ({}));
+    return { action: 'updated', eventId, htmlLink: data.htmlLink || '' };
+  }
+
+  if (patchRes.status !== 404) {
+    const errBody = await patchRes.json().catch(() => ({}));
+    throw new Error(errBody?.error?.message || `Google Calendar PATCH failed (${patchRes.status})`);
+  }
+
+  // Not found -> INSERT with deterministic ID
+  const insertUrl = `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events`;
+  const postRes = await fetch(insertUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ id: eventId, ...eventBody })
+  });
+
+  if (postRes.ok) {
+    const data = await postRes.json().catch(() => ({}));
+    return { action: 'created', eventId, htmlLink: data.htmlLink || '' };
+  }
+
+  const postErr = await postRes.json().catch(() => ({}));
+  throw new Error(postErr?.error?.message || `Google Calendar INSERT failed (${postRes.status})`);
+}
+
+/**
+ * Sync one case (create/update/delete) to Google Calendar.
+ */
+export async function syncCaseToGoogleCalendar(caseItem) {
+  const cfg = getGoogleCalendarConfig();
+  if (!cfg.configured) {
+    return { skipped: true, reason: 'Google Calendar credentials are not configured on server.' };
+  }
+
+  const token = await getGoogleAccessToken(cfg.credentials);
+  return await upsertCalendarEvent(cfg.calendarId, token, caseItem);
+}
+
+/**
+ * Remove a deleted case's event from Google Calendar.
+ */
+export async function deleteCaseFromGoogleCalendar(caseId) {
+  const cfg = getGoogleCalendarConfig();
+  if (!cfg.configured) {
+    return { skipped: true, reason: 'Google Calendar credentials are not configured on server.' };
+  }
+
+  const token = await getGoogleAccessToken(cfg.credentials);
+  const eventId = buildGoogleEventId(caseId);
+  return await deleteCalendarEvent(cfg.calendarId, token, eventId);
+}
+
+/**
+ * Bulk sync all provided cases in throttled batches to stay within Google API rate limits.
+ */
+export async function syncAllCasesToGoogleCalendar(cases) {
+  const cfg = getGoogleCalendarConfig();
+  if (!cfg.configured) {
+    return { skipped: true, reason: 'Google Calendar credentials are not configured on server.' };
+  }
+
+  const token = await getGoogleAccessToken(cfg.credentials);
+  const results = {
+    total: cases.length,
+    created: 0,
+    updated: 0,
+    deleted: 0,
+    failed: 0,
+    errors: []
+  };
+
+  const BATCH_SIZE = 4;
+  for (let i = 0; i < cases.length; i += BATCH_SIZE) {
+    const batch = cases.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map(async (c) => {
+        try {
+          const r = await upsertCalendarEvent(cfg.calendarId, token, c);
+          if (r.action === 'created') results.created += 1;
+          else if (r.action === 'updated') results.updated += 1;
+          else if (r.action === 'deleted') results.deleted += 1;
+        } catch (err) {
+          results.failed += 1;
+          results.errors.push({
+            id: c.id,
+            registrationNumber: c.registrationNumber,
+            error: err.message
+          });
+        }
+      })
+    );
+    if (i + BATCH_SIZE < cases.length) {
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
+  }
+
+  return results;
+}

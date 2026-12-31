@@ -59,8 +59,16 @@ import {
   saveNews, 
   deleteNews 
 } from './services/newsService';
+import {
+  checkGoogleCalendarStatus,
+  syncCaseToGCal,
+  deleteCaseFromGCal,
+  syncAllCasesToGCal,
+  GoogleCalendarStatus,
+  GoogleCalendarSyncResult
+} from './services/calendarService';
 import { exportToExcel, exportToCSV, getHearingUrgency, isMissedUpdate, matchesCaseSearch } from './utils/caseUtils';
-import { Scale, Loader2, Info } from 'lucide-react';
+import { Scale, Loader2, Info, CheckCircle2, AlertCircle, X } from 'lucide-react';
 
 export const App: React.FC = () => {
   // Navigation State
@@ -110,6 +118,22 @@ export const App: React.FC = () => {
   // Orders Modals (PDF Upload)
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
   const [orderToEdit, setOrderToEdit] = useState<CourtOrder | null>(null);
+
+  // Google Calendar Sync Status & Toast
+  const [gcalStatus, setGcalStatus] = useState<GoogleCalendarStatus | null>(null);
+  const [gcalNotice, setGcalNotice] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
+
+  const showGcalNotice = (type: 'success' | 'info' | 'error', text: string) => {
+    setGcalNotice({ type, text });
+    setTimeout(() => {
+      setGcalNotice(prev => (prev?.text === text ? null : prev));
+    }, 5500);
+  };
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    checkGoogleCalendarStatus().then(setGcalStatus).catch(() => {});
+  }, [isAdmin]);
 
   // Sync hash routing
   useEffect(() => {
@@ -235,6 +259,41 @@ export const App: React.FC = () => {
     setIsAdmin(false);
   };
 
+  const syncCaseBackground = async (caseItem: CaseItem) => {
+    try {
+      const res = await syncCaseToGCal(caseItem);
+      if (res.skipped) {
+        if (res.configured === false) {
+          showGcalNotice('info', 'Case saved. Configure Google Calendar env vars in Vercel for live Calendar sync.');
+        }
+        return;
+      }
+      if (res.action === 'created') {
+        showGcalNotice('success', `Added ${caseItem.registrationNumber} to Google Calendar.`);
+      } else if (res.action === 'updated') {
+        showGcalNotice('success', `Updated ${caseItem.registrationNumber} in Google Calendar.`);
+      } else if (res.action === 'deleted') {
+        showGcalNotice('info', `Removed ${caseItem.registrationNumber} from Google Calendar (${res.reason || 'inactive'}).`);
+      }
+    } catch (err: any) {
+      console.error('Google Calendar auto-sync error:', err);
+      showGcalNotice('error', `Case saved, but Google Calendar sync failed: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  const handleSyncAllToGoogleCalendar = async (): Promise<GoogleCalendarSyncResult | null> => {
+    const res = await syncAllCasesToGCal(cases);
+    if (res.skipped && res.configured === false) {
+      showGcalNotice('info', 'Google Calendar credentials are not yet configured on Vercel.');
+      return res;
+    }
+    showGcalNotice(
+      'success',
+      `Google Calendar synced: ${res.synced ?? 0} scheduled, ${res.deleted ?? 0} removed${res.failed ? `, ${res.failed} failed` : ''}.`
+    );
+    return res;
+  };
+
   // Case Handlers
   const handleSaveCase = async (caseData: Partial<CaseItem>) => {
     const saved = await saveCase(caseData as CaseItem);
@@ -243,6 +302,7 @@ export const App: React.FC = () => {
     if (selectedCaseForDetail && selectedCaseForDetail.id === saved.id) {
       setSelectedCaseForDetail(saved);
     }
+    void syncCaseBackground(saved);
   };
 
   const handleQuickHearingSave = async (
@@ -277,6 +337,7 @@ export const App: React.FC = () => {
     if (selectedCaseForDetail && selectedCaseForDetail.id === saved.id) {
       setSelectedCaseForDetail(saved);
     }
+    void syncCaseBackground(saved);
   };
 
   const handleDeleteCase = async (c: CaseItem) => {
@@ -286,6 +347,15 @@ export const App: React.FC = () => {
       setCases(updatedAll);
       if (selectedCaseForDetail && selectedCaseForDetail.id === c.id) {
         setSelectedCaseForDetail(null);
+      }
+      try {
+        const res = await deleteCaseFromGCal(c.id);
+        if (!res.skipped) {
+          showGcalNotice('info', `Removed ${c.registrationNumber} from Google Calendar.`);
+        }
+      } catch (err: any) {
+        console.error('Google Calendar delete sync error:', err);
+        showGcalNotice('error', `Case deleted, but Google Calendar removal failed: ${err?.message || 'Unknown error'}`);
       }
     }
   };
@@ -501,6 +571,8 @@ export const App: React.FC = () => {
                   isAdmin={isAdmin}
                   onViewCase={(c) => setSelectedCaseForDetail(c)}
                   onQuickUpdateHearing={(c) => setCaseForQuickHearing(c)}
+                  gcalStatus={gcalStatus}
+                  onSyncAllToGoogleCalendar={handleSyncAllToGoogleCalendar}
                 />
               )}
 
@@ -683,6 +755,35 @@ export const App: React.FC = () => {
           orderToEdit={orderToEdit}
           cases={cases}
         />
+      )}
+
+      {/* Non-blocking Google Calendar Sync Notification */}
+      {gcalNotice && (
+        <div
+          className={`fixed bottom-4 right-4 z-50 max-w-sm rounded-xl border px-4 py-3 shadow-2xl backdrop-blur-md flex items-start gap-2.5 text-xs ${
+            gcalNotice.type === 'success'
+              ? 'bg-emerald-950/90 border-emerald-600/60 text-emerald-100'
+              : gcalNotice.type === 'error'
+              ? 'bg-red-950/90 border-red-600/60 text-red-100'
+              : 'bg-slate-800/95 border-slate-600 text-slate-100'
+          }`}
+        >
+          {gcalNotice.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+          ) : gcalNotice.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          ) : (
+            <Info className="w-4 h-4 text-court-400 shrink-0 mt-0.5" />
+          )}
+          <span className="flex-1 leading-relaxed">{gcalNotice.text}</span>
+          <button
+            onClick={() => setGcalNotice(null)}
+            className="text-slate-400 hover:text-white shrink-0"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
     </div>
   );

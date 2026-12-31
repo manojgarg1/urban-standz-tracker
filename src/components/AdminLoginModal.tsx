@@ -22,6 +22,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({
     const authorizedPass = localStorage.getItem('urban_standz_admin_pass') || 'Manoj070371@@';
     
     if (passcode.trim() === authorizedPass) {
+      localStorage.setItem('urban_standz_admin_token', passcode.trim());
       setError(false);
       onLoginSuccess();
       onClose();

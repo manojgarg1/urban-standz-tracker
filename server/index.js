@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import syncGcalHandler from '../api/sync-gcal.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -202,6 +203,10 @@ app.delete('/api/cases/:id', requireAdmin, (req, res) => {
   saveData(cases);
   res.json({ success: true });
 });
+
+// Google Calendar Sync endpoint
+app.get('/api/sync-gcal', (req, res) => syncGcalHandler(req, res));
+app.post('/api/sync-gcal', (req, res) => syncGcalHandler(req, res));
 
 // Serve frontend in production if built
 const distPath = path.join(__dirname, '../dist');

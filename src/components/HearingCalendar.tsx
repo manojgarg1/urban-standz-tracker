@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   Calendar, 
   Clock, 
@@ -7,24 +7,49 @@ import {
   Briefcase, 
   CalendarClock, 
   ChevronRight,
-  AlertCircle
+  AlertCircle,
+  RefreshCw,
+  CheckCircle2
 } from 'lucide-react';
 import { CaseItem } from '../types';
 import { formatDisplayDate, getHearingUrgency } from '../utils/caseUtils';
+import { GoogleCalendarStatus, GoogleCalendarSyncResult } from '../services/calendarService';
 
 interface HearingCalendarProps {
   cases: CaseItem[];
   isAdmin: boolean;
   onViewCase: (c: CaseItem) => void;
   onQuickUpdateHearing: (c: CaseItem) => void;
+  gcalStatus?: GoogleCalendarStatus | null;
+  onSyncAllToGoogleCalendar?: () => Promise<GoogleCalendarSyncResult | null>;
 }
 
 export const HearingCalendar: React.FC<HearingCalendarProps> = ({
   cases,
   isAdmin,
   onViewCase,
-  onQuickUpdateHearing
+  onQuickUpdateHearing,
+  gcalStatus,
+  onSyncAllToGoogleCalendar
 }) => {
+  const [isSyncingAll, setIsSyncingAll] = useState(false);
+  const [syncResult, setSyncResult] = useState<GoogleCalendarSyncResult | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const handleBulkSync = async () => {
+    if (!onSyncAllToGoogleCalendar || isSyncingAll) return;
+    setIsSyncingAll(true);
+    setSyncError(null);
+    setSyncResult(null);
+    try {
+      const result = await onSyncAllToGoogleCalendar();
+      if (result) setSyncResult(result);
+    } catch (err: any) {
+      setSyncError(err?.message || 'Failed to sync cases to Google Calendar');
+    } finally {
+      setIsSyncingAll(false);
+    }
+  };
   // Group cases by Next Hearing Date
   const groupedHearings = useMemo(() => {
     const activeCases = cases.filter(c => (c.status || '').toLowerCase() === 'pending');
@@ -71,7 +96,7 @@ export const HearingCalendar: React.FC<HearingCalendarProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="px-3 py-1 rounded-full text-xs font-semibold bg-court-950/80 text-court-300 border border-court-700/60">
             {groupedHearings.scheduled.reduce((acc, curr) => acc + curr.cases.length, 0)} Scheduled Hearings
           </span>
@@ -80,8 +105,48 @@ export const HearingCalendar: React.FC<HearingCalendarProps> = ({
               {groupedHearings.unscheduled.length} Awaiting Date
             </span>
           )}
+          {isAdmin && onSyncAllToGoogleCalendar && (
+            <button
+              onClick={handleBulkSync}
+              disabled={isSyncingAll}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40 transition-colors disabled:opacity-60"
+              title="Push all active hearing dates with full case details to Google Calendar"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAll ? 'animate-spin' : ''}`} />
+              {isSyncingAll ? 'Syncing Google Calendar...' : 'Sync All to Google Calendar'}
+            </button>
+          )}
         </div>
       </div>
+
+      {isAdmin && gcalStatus && !gcalStatus.configured && (
+        <div className="bg-amber-950/40 border border-amber-700/50 rounded-xl px-4 py-3 text-xs text-amber-200 flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-semibold">Google Calendar API not yet configured on Vercel.</span>{' '}
+            Set <code className="text-amber-100">GOOGLE_SERVICE_ACCOUNT_JSON</code> and{' '}
+            <code className="text-amber-100">GOOGLE_CALENDAR_ID</code> in Vercel Environment Variables to enable automatic real-time hearing sync.
+          </div>
+        </div>
+      )}
+
+      {isAdmin && syncResult && !syncResult.skipped && (
+        <div className="bg-emerald-950/40 border border-emerald-700/50 rounded-xl px-4 py-3 text-xs text-emerald-200 flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>
+            Google Calendar sync complete: <strong>{syncResult.synced ?? 0}</strong> active hearings synced,{' '}
+            <strong>{syncResult.deleted ?? 0}</strong> disposed/unscheduled cleaned up
+            {syncResult.failed ? `, ${syncResult.failed} failed` : ''}.
+          </span>
+        </div>
+      )}
+
+      {isAdmin && syncError && (
+        <div className="bg-red-950/40 border border-red-700/50 rounded-xl px-4 py-3 text-xs text-red-200 flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+          <span>{syncError}</span>
+        </div>
+      )}
 
       {/* Date Timeline Groups */}
       <div className="space-y-4">
